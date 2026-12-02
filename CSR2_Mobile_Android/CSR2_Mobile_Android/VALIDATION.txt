@@ -1,2 +1,0 @@
-NSB: HMAC=08f7126fbce85ff03812dcf55a9602a45a587054 stored=08f7126fbce85ff03812dcf55a9602a45a587054 match=True; JSON-root=dict; gzip-roundtrip=True; RESULT=PASS
-SCB: HMAC=77811140c5945ce853792f50d23cc09d528e22fb stored=77811140c5945ce853792f50d23cc09d528e22fb match=True; JSON-root=dict; gzip-roundtrip=True; RESULT=PASS
