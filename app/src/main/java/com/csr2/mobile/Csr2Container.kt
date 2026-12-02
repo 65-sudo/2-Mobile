@@ -21,16 +21,40 @@ object Csr2Container {
     }
 
     fun unpack(container: ByteArray): Decoded {
-        val decoded = GZIPInputStream(ByteArrayInputStream(container)).use { it.readBytes() }
+        var decoded = GZIPInputStream(ByteArrayInputStream(container)).use { it.readBytes() }
+
+        // Handle double-GZIP if the inner payload starts with GZIP magic bytes (0x1F 0x8B)
+        if (decoded.size >= 2 && decoded[0] == 0x1f.toByte() && decoded[1] == 0x8b.toByte()) {
+            decoded = GZIPInputStream(ByteArrayInputStream(decoded)).use { it.readBytes() }
+        }
+
+        // Case 1: Plain GZIP-compressed JSON with no HMAC header (starts directly with '{')
+        val trimmedStart = decoded.dropWhile { it == 32.toByte() || it == 9.toByte() || it == 10.toByte() || it == 13.toByte() }.toByteArray()
+        if (trimmedStart.isNotEmpty() && trimmedStart[0] == '{'.code.toByte()) {
+            validateJson(trimmedStart)
+            return Decoded(trimmedStart, hmac(trimmedStart))
+        }
+
+        // Case 2: 40-char hex HMAC followed by LF (\n) or CRLF (\r\n)
         val newline = decoded.indexOf(10)
-        require(newline == 40) { "Invalid header: does not contain a 40-character HMAC signature." }
-        val signature = decoded.copyOfRange(0, newline).toString(Charsets.US_ASCII).lowercase()
-        require(signature.matches(Regex("[0-9a-f]{40}"))) { "Invalid hexadecimal signature." }
-        val json = decoded.copyOfRange(newline + 1, decoded.size)
-        validateJson(json)
-        val calculated = hmac(json)
-        require(calculated == signature) { "Invalid HMAC. Expected $signature; calculated $calculated" }
-        return Decoded(json, signature)
+        val sigLine = if (newline > 0) {
+            decoded.copyOfRange(0, newline).toString(Charsets.US_ASCII).trim()
+        } else ""
+
+        if (sigLine.matches(Regex("[0-9a-fA-F]{40}"))) {
+            val signature = sigLine.lowercase()
+            val json = decoded.copyOfRange(newline + 1, decoded.size)
+            validateJson(json)
+            val calculated = hmac(json)
+            require(calculated == signature) { "Invalid HMAC. Expected $signature; calculated $calculated" }
+            return Decoded(json, signature)
+        }
+
+        // Otherwise, show the exact header bytes so we can match the format
+        val preview = decoded.copyOfRange(0, minOf(60, decoded.size))
+        val hex = preview.joinToString(" ") { "%02x".format(it) }
+        val ascii = preview.map { if (it in 32..126) it.toInt().toChar() else '.' }.joinToString("")
+        error("Unsupported header (newline at $newline).\nASCII: $ascii\nHEX: $hex")
     }
 
     fun pack(json: ByteArray): ByteArray {
