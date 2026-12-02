@@ -23,13 +23,13 @@ object Csr2Container {
     fun unpack(container: ByteArray): Decoded {
         val decoded = GZIPInputStream(ByteArrayInputStream(container)).use { it.readBytes() }
         val newline = decoded.indexOf(10)
-        require(newline == 40) { "Cabecera inválida: no contiene una firma HMAC de 40 caracteres." }
+        require(newline == 40) { "Invalid header: does not contain a 40-character HMAC signature." }
         val signature = decoded.copyOfRange(0, newline).toString(Charsets.US_ASCII).lowercase()
-        require(signature.matches(Regex("[0-9a-f]{40}"))) { "Firma hexadecimal inválida." }
+        require(signature.matches(Regex("[0-9a-f]{40}"))) { "Invalid hexadecimal signature." }
         val json = decoded.copyOfRange(newline + 1, decoded.size)
         validateJson(json)
         val calculated = hmac(json)
-        require(calculated == signature) { "HMAC no válido. Esperado $signature; calculado $calculated" }
+        require(calculated == signature) { "Invalid HMAC. Expected $signature; calculated $calculated" }
         return Decoded(json, signature)
     }
 
@@ -41,14 +41,14 @@ object Csr2Container {
         val packed = output.toByteArray()
         // Verify the exact output before returning it.
         val check = unpack(packed)
-        require(check.json.contentEquals(json)) { "Falló la comprobación de ida y vuelta." }
+        require(check.json.contentEquals(json)) { "Round-trip verification failed." }
         return packed
     }
 
     private fun validateJson(bytes: ByteArray) {
         val text = bytes.toString(Charsets.UTF_8)
         val value = JSONTokener(text).nextValue()
-        require(value is org.json.JSONObject) { "El JSON debe tener un objeto como raíz." }
-        require(text.trimEnd().endsWith("}")) { "JSON incompleto o con datos sobrantes." }
+        require(value is org.json.JSONObject) { "JSON must have an object as its root." }
+        require(text.trimEnd().endsWith("}")) { "Incomplete JSON or trailing data." }
     }
 }
