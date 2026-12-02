@@ -15,7 +15,8 @@ object Csr2Container {
     data class Decoded(
         val json: ByteArray,
         val signature: String,
-        val prefix: ByteArray = ByteArray(0)
+        val prefix: ByteArray = ByteArray(0),
+        val signWithPrefix: Boolean = false
     )
 
     private fun hmac(data: ByteArray): String {
@@ -27,12 +28,10 @@ object Csr2Container {
     fun unpack(container: ByteArray): Decoded {
         var decoded = GZIPInputStream(ByteArrayInputStream(container)).use { it.readBytes() }
 
-        // Handle double-GZIP if inner payload starts with GZIP magic bytes (0x1F 0x8B)
         if (decoded.size >= 2 && decoded[0] == 0x1f.toByte() && decoded[1] == 0x8b.toByte()) {
             decoded = GZIPInputStream(ByteArrayInputStream(decoded)).use { it.readBytes() }
         }
 
-        // Case 1: Plain GZIP-compressed JSON with no HMAC header (starts directly with '{')
         val trimmedStart = decoded.dropWhile {
             it == 32.toByte() || it == 9.toByte() || it == 10.toByte() || it == 13.toByte()
         }.toByteArray()
@@ -41,7 +40,6 @@ object Csr2Container {
             return Decoded(trimmedStart, hmac(trimmedStart))
         }
 
-        // Case 2: [Optional prefix] + 40-char hex HMAC + optional \r + \n + JSON
         val newline = decoded.indexOf(10)
         if (newline >= 40) {
             val sigEnd = if (decoded[newline - 1] == 13.toByte()) newline - 1 else newline
@@ -53,11 +51,20 @@ object Csr2Container {
                     val signature = candidate.lowercase()
                     val json = decoded.copyOfRange(newline + 1, decoded.size)
                     validateJson(json)
-                    val calculated = hmac(json)
-                    require(calculated == signature) {
-                        "Invalid HMAC (prefix ${prefix.size}B). Expected $signature; calculated $calculated"
+
+                    val calcJsonOnly = hmac(json)
+                    if (calcJsonOnly == signature) {
+                        return Decoded(json, signature, prefix, signWithPrefix = false)
                     }
-                    return Decoded(json, signature, prefix)
+
+                    val calcWithPrefix = hmac(prefix + json)
+                    if (calcWithPrefix == signature) {
+                        return Decoded(json, signature, prefix, signWithPrefix = true)
+                    }
+
+                    val pHex = prefix.joinToString(" ") { "%02x".format(it) }
+                    val pAscii = prefix.map { if (it in 32..126) it.toInt().toChar() else '.' }.joinToString("")
+                    error("HMAC mismatch!\nPrefix HEX: [$pHex] ASCII: [$pAscii]\nFile sig: $signature\nCalc(json): $calcJsonOnly")
                 }
             }
         }
@@ -68,9 +75,10 @@ object Csr2Container {
         error("Unsupported header (newline at $newline). HEX: $hex | ASCII: $ascii")
     }
 
-    fun pack(json: ByteArray, prefix: ByteArray = ByteArray(0)): ByteArray {
+    fun pack(json: ByteArray, prefix: ByteArray = ByteArray(0), signWithPrefix: Boolean = false): ByteArray {
         validateJson(json)
-        val signed = prefix + (hmac(json) + "\n").toByteArray(Charsets.US_ASCII) + json
+        val payloadToSign = if (signWithPrefix) prefix + json else json
+        val signed = prefix + (hmac(payloadToSign) + "\n").toByteArray(Charsets.US_ASCII) + json
         val output = ByteArrayOutputStream()
         GZIPOutputStream(output).use { it.write(signed) }
         val packed = output.toByteArray()
