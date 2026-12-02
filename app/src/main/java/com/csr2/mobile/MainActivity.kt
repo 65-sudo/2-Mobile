@@ -34,16 +34,16 @@ class MainActivity : Activity() {
             textSize = 24f
             gravity = Gravity.CENTER
         }
-        status = TextView(this).apply { text = "Selecciona los archivos NSB y SCB."; textSize = 15f; setPadding(0, 24, 0, 24) }
+        status = TextView(this).apply { text = "Select the NSB and SCB files."; textSize = 15f; setPadding(0, 24, 0, 24) }
         root.addView(title)
         root.addView(status)
-        addButton(root, "Seleccionar NSB original") { chooseFile(pickNsb) }
-        addButton(root, "Seleccionar SCB original") { chooseFile(pickScb) }
-        addButton(root, "Elegir carpeta de salida") { chooseFolder() }
-        addButton(root, "Verificar y desempaquetar NSB + SCB") { runUnpack() }
-        addButton(root, "Seleccionar NSB.txt para empaquetar") { chooseFile(pickNsbJson) }
-        addButton(root, "Seleccionar SCB.txt para empaquetar") { chooseFile(pickScbJson) }
-        addButton(root, "Empaquetar NSB + SCB") { runPack() }
+        addButton(root, "Select original NSB") { chooseFile(pickNsb) }
+        addButton(root, "Select original SCB") { chooseFile(pickScb) }
+        addButton(root, "Choose output folder") { chooseFolder() }
+        addButton(root, "Verify and unpack NSB + SCB") { runUnpack() }
+        addButton(root, "Select NSB.txt to pack") { chooseFile(pickNsbJson) }
+        addButton(root, "Select SCB.txt to pack") { chooseFile(pickScbJson) }
+        addButton(root, "Pack NSB + SCB") { runPack() }
         setContentView(root)
     }
 
@@ -80,44 +80,44 @@ class MainActivity : Activity() {
                 contentResolver.takePersistableUriPermission(uri, flags)
             }
         }
-        status.text = "Archivos seleccionados. Carpeta de salida: ${if (folderUri != null) "lista" else "pendiente"}."
+        status.text = "Files selected. Output folder: ${if (folderUri != null) "ready" else "pending"}."
     }
 
     private fun read(uri: Uri): ByteArray = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        ?: error("No se pudo leer el archivo seleccionado.")
+        ?: error("Could not read the selected file.")
 
     private fun write(name: String, bytes: ByteArray) {
-        val tree = folderUri ?: error("Primero elige una carpeta de salida.")
+        val tree = folderUri ?: error("Choose an output folder first.")
         val root = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,
             android.provider.DocumentsContract.getTreeDocumentId(tree))
         val resolver = contentResolver
         val doc = android.provider.DocumentsContract.createDocument(resolver, root, "application/octet-stream", name)
-            ?: error("No se pudo crear $name")
-        resolver.openOutputStream(doc, "w")?.use { it.write(bytes) } ?: error("No se pudo escribir $name")
+            ?: error("Could not create $name")
+        resolver.openOutputStream(doc, "w")?.use { it.write(bytes) } ?: error("Could not write $name")
     }
 
     private fun runUnpack() = work {
-        val n = Csr2Container.unpack(read(nsbUri ?: error("Selecciona NSB.")))
-        val s = Csr2Container.unpack(read(scbUri ?: error("Selecciona SCB.")))
+        val n = Csr2Container.unpack(read(nsbUri ?: error("Select NSB.")))
+        val s = Csr2Container.unpack(read(scbUri ?: error("Select SCB.")))
         write("nsb.txt", n.json)
         write("scb.txt", s.json)
-        "NSB y SCB verificados. HMAC correcto en ambos. JSON extraídos a la carpeta elegida."
+        "NSB and SCB verified. Valid HMAC on both. JSON extracted to the chosen folder."
     }
 
     private fun runPack() = work {
-        val n = Csr2Container.pack(read(nsbJsonUri ?: error("Selecciona nsb.txt.")))
-        val s = Csr2Container.pack(read(scbJsonUri ?: error("Selecciona scb.txt.")))
+        val n = Csr2Container.pack(read(nsbJsonUri ?: error("Select nsb.txt.")))
+        val s = Csr2Container.pack(read(scbJsonUri ?: error("Select scb.txt.")))
         // Both are built and self-verified before either output is written.
         write("nsb", n)
         write("scb", s)
-        "NSB y SCB empaquetados. HMAC y verificación de ida y vuelta correctos."
+        "NSB and SCB packed. Valid HMAC and round-trip verification."
     }
 
     private fun work(block: () -> String) {
         Thread {
             try {
                 val message = block()
-                runOnUiThread { status.text = message; Toast.makeText(this, "Proceso terminado", Toast.LENGTH_SHORT).show() }
+                runOnUiThread { status.text = message; Toast.makeText(this, "Process finished", Toast.LENGTH_SHORT).show() }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "ERROR: ${e.message}"; Toast.makeText(this, e.message ?: "Error", Toast.LENGTH_LONG).show() }
             }
